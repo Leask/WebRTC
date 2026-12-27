@@ -59,6 +59,13 @@ dependencies: [
 ]
 ```
 
+WebRTC is a dynamic framework. Xcode app targets embed it automatically when
+you link the package product. For a standalone macOS executable, SwiftPM
+may place `WebRTC.framework` alongside the executable without adding that
+directory to its runpath. If `dyld` cannot load the adjacent framework, use
+`swift run -Xlinker -rpath -Xlinker @executable_path` and distribute the
+framework alongside the executable.
+
 ### CocoaPods
 
 To use this fork, reference its podspec in your Podfile.
