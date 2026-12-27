@@ -4,8 +4,9 @@ import PackageDescription
 let package = Package(
     name: "WebRTC",
     platforms: [
-        .iOS(.v10),
-        .macOS(.v10_11),
+        .iOS(.v12),
+        .macOS(.v13),
+        .macCatalyst(.v14),
         .visionOS(.v2),
     ],
     products: [

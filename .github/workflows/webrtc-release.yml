@@ -1,49 +1,73 @@
 name: WebRTC Release
 run-name: WebRTC Release
 
-env:
-  XCODE_VERSION: 26.5
-
 on:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Only check release state. Never build or upload."
+        type: boolean
+        default: false
   schedule:
     - cron: "0 12 * * *"
 
-permissions:
-  contents: write
-  pull-requests: write
+concurrency:
+  group: webrtc-release
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
-  Build-Script:
-    runs-on: macos-latest
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # GitHub only lists draft releases for callers with push access.
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      target: ${{ steps.plan.outputs.target }}
     steps:
-      - name: Check out repository code
-        uses: actions/checkout@v6
-      # WebRTC milestone branches ship with frozen Chromium buildtools that
-      # only support the Xcode/SDK version current at the time of the branch
-      # cut. Newer Xcode versions introduce SDK framework splits (e.g.
-      # DarwinFoundation, UIUtilities) that break the build. Pin to the
-      # version expected by the buildtools (see build/mac_toolchain.py in
-      # the WebRTC source for each milestone).
-      #
-      # To find which Xcode version is available by which runner:
-      # https://github.com/actions/runner-images/tree/main/images/macos
-      - name: Setup Xcode
-        run: sudo xcode-select -s /Applications/Xcode_${{ env.XCODE_VERSION }}.app
-
-      - name: Set up Python 3.x
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v6
         with:
-          python-version: "3.x"
-
-      - name: Install dependencies
-        run: pip install requests
-
-      - name: Running WebRTC release checks
-        run: |
-          sh scripts/clean.sh
-          python -u scripts/release.py
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install requests
+      - run: python -m unittest discover -s scripts
+      - name: Check milestone, draft, assets and release PR
+        id: plan
+        run: python -u scripts/release.py --preflight
         env:
-          VISIONOS: true
+          GITHUB_TOKEN: ${{ github.token }}
+
+  Build-Script:
+    needs: preflight
+    if: >-
+      needs.preflight.outputs.target != '' &&
+      !inputs.check_only &&
+      github.ref == 'refs/heads/latest'
+    runs-on: macos-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      XCODE_VERSION: "26.5"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Frozen Chromium buildtools expect the SDK from the branch cut.
+      - name: Setup Xcode
+        run: sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install requests
+      - name: Build and stage verified release
+        run: python -u scripts/release.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EXPECTED_TARGET: ${{ needs.preflight.outputs.target }}
+          VISIONOS: "true"
